@@ -37,6 +37,7 @@ public class AiController {
     private final AiJobService jobs;
     private final ProjectStore projects;
     private final SttService stt;
+    private final com.integration.ai.CloudSttService cloud;
     private final ConversationService conversations;
     private final CurrentUserService currentUser;
 
@@ -50,8 +51,9 @@ public class AiController {
 
     public AiController(AiService ai, AiJobService jobs, ProjectStore projects, SttService stt,
                         ConversationService conversations, CurrentUserService currentUser,
-                        com.integration.ai.UserApiKeyService userKeys) {
+                        com.integration.ai.UserApiKeyService userKeys, com.integration.ai.CloudSttService cloud) {
         this.userKeys = userKeys;
+        this.cloud = cloud;
         this.ai = ai;
         this.jobs = jobs;
         this.projects = projects;
@@ -100,8 +102,16 @@ public class AiController {
     @PostMapping("/transcribe")
     public TranscribeResponse transcribe(@RequestParam("audio") MultipartFile audio,
                                          @RequestParam(value = "rate", defaultValue = "16000") int rate) throws java.io.IOException {
-        requireAllowed();
-        return new TranscribeResponse(stt.transcribe(audio.getBytes(), rate));
+        User u = requireAllowed();
+        byte[] pcm = audio.getBytes();
+        long t0 = System.currentTimeMillis();
+        // 주인은 클라우드(1초 안팎). 파이 whisper는 질문 하나에 수십 초가 걸려 '받아 적는 중'에 오래 머물러요.
+        boolean useCloud = cloud.isAvailable() && ai.isOwner(u.getEmail());
+        String text = useCloud ? cloud.transcribe(pcm, rate, "ko") : stt.transcribe(pcm, rate);
+        org.slf4j.LoggerFactory.getLogger(AiController.class).info("음성 질문 {}초 [{} {}ms] → \"{}\"",
+                String.format("%.1f", pcm.length / 2.0 / rate), useCloud ? "deepgram" : "whisper",
+                System.currentTimeMillis() - t0, text.length() > 60 ? text.substring(0, 60) : text);
+        return new TranscribeResponse(text);
     }
 
     /**

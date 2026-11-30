@@ -28,11 +28,20 @@ public class CloudSttService {
 
     private final String key;
     private final String model;
+    private final String koModel;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final ObjectMapper json = new ObjectMapper();
 
     public CloudSttService(@Value("${app.ai.deepgram.key:}") String key,
                            @Value("${app.ai.deepgram.model:nova-3}") String model) {
+        this(key, model, "nova-2");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public CloudSttService(@Value("${app.ai.deepgram.key:}") String key,
+                           @Value("${app.ai.deepgram.model:nova-3}") String model,
+                           @Value("${app.ai.deepgram.ko-model:nova-2}") String koModel) {
+        this.koModel = koModel == null || koModel.isBlank() ? "nova-2" : koModel.strip();
         this.key = key == null ? "" : key.strip();
         this.model = model == null || model.isBlank() ? "nova-3" : model.strip();
         log.info(isAvailable() ? "통역 음성 인식: Deepgram({})" : "통역 음성 인식: Deepgram 키 없음 — 서버 whisper 사용", this.model);
@@ -44,7 +53,9 @@ public class CloudSttService {
     public String transcribe(byte[] pcm, int sampleRate, String lang) {
         if (!isAvailable()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "클라우드 음성 인식 키가 없어요.");
         // 파일 방식은 WAV로 보내야 확실해요(헤더 없는 PCM은 형식을 못 알아볼 수 있음). 작은 소리는 키워서.
-        String q = "model=" + enc(model) + "&language=" + enc(lang) + "&smart_format=true&punctuate=true";
+        // 한국어는 nova-2(한국어 지원이 확실한 모델), 그 밖은 설정한 모델
+        String m = "ko".equals(lang) ? koModel : model;
+        String q = "model=" + enc(m) + "&language=" + enc(lang) + "&smart_format=true&punctuate=true";
         byte[] wav = SttService.wav(SttService.normalize(pcm), sampleRate);
         HttpRequest req = HttpRequest.newBuilder(URI.create("https://api.deepgram.com/v1/listen?" + q))
                 .timeout(Duration.ofSeconds(15))
