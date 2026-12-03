@@ -5,6 +5,7 @@ import com.integration.ai.SttService;
 import com.integration.domain.User;
 import com.integration.security.CurrentUserService;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
@@ -56,10 +57,12 @@ public class InterpretController {
     private final AiService ai;
     private final SttService stt;
     private final com.integration.ai.CloudSttService cloud;
+    private final com.integration.ai.InterpretFeedService feed;
     private final CurrentUserService currentUser;
 
     public InterpretController(AiService ai, SttService stt, com.integration.ai.CloudSttService cloud,
-                               CurrentUserService currentUser) {
+                               com.integration.ai.InterpretFeedService feed, CurrentUserService currentUser) {
+        this.feed = feed;
         this.ai = ai;
         this.stt = stt;
         this.cloud = cloud;
@@ -92,7 +95,7 @@ public class InterpretController {
         return cloud.grant();
     }
 
-    public record TranslateRequest(String text) {}
+    public record TranslateRequest(String text, Boolean feed) {}
 
     /** 실시간 인식으로 끝난 문장 하나를 한국어로. */
     @PostMapping("/translate")
@@ -105,7 +108,31 @@ public class InterpretController {
         long t0 = System.currentTimeMillis();
         String ko = ai.quick(u.getId(), u.getEmail(), TRANSLATE, en, 1024).strip();
         log.info("통역 번역 {}ms: \"{}\"", System.currentTimeMillis() - t0, en.length() > 80 ? en.substring(0, 80) : en);
+        // PC 소리 통역: 번역한 문장을 안경이 가져가도록 쌓아 둠
+        if (Boolean.TRUE.equals(req.feed())) feed.addLine(u.getId(), en, ko);
         return new Chunk(en, ko);
+    }
+
+    // ── PC 소리 통역 중계 ── PC 웹이 올리고(live·translate?feed), 안경이 1초마다 가져감(feed)
+
+    public record LiveRequest(String text) {}
+
+    @PostMapping("/feed/live")
+    public ResponseEntity<Void> feedLive(@RequestBody LiveRequest req) {
+        User u = currentUser.require();
+        feed.setLive(u.getId(), req == null ? "" : clip(String.valueOf(req.text() == null ? "" : req.text()), 300));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/feed/stop")
+    public ResponseEntity<Void> feedStop() {
+        feed.stop(currentUser.require().getId());
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/feed")
+    public com.integration.ai.InterpretFeedService.Feed feed(@RequestParam(defaultValue = "0") long after) {
+        return feed.since(currentUser.require().getId(), after);
     }
 
     @PostMapping("/suggest")
