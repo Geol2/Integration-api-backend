@@ -29,13 +29,16 @@ public class AuthController {
     private final CurrentUserService currentUser;
     private final JwtService jwtService;
     private final EmailVerificationService emailVerification;
+    private final com.integration.auth.AccountDeletionService accountDeletion;
 
     public AuthController(UserRepository users,
                           PasswordEncoder passwordEncoder,
                           AuthenticationManager authenticationManager,
                           CurrentUserService currentUser,
                           JwtService jwtService,
-                          EmailVerificationService emailVerification) {
+                          EmailVerificationService emailVerification,
+                          com.integration.auth.AccountDeletionService accountDeletion) {
+        this.accountDeletion = accountDeletion;
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
@@ -55,6 +58,8 @@ public class AuthController {
     public record LoginRequest(
             @Email @NotBlank String email,
             @NotBlank String password) {}
+
+    public record DeleteAccountRequest(@NotBlank String password) {}
 
     public record ChangePasswordRequest(
             @NotBlank String currentPassword,
@@ -156,6 +161,16 @@ public class AuthController {
         user.setPasswordChangedAt(java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
         users.save(user);
         return new AuthResponse(jwtService.generateToken(user.getEmail()), UserResponse.of(user));
+    }
+
+    /** 회원 탈퇴: 비밀번호를 한 번 더 확인하고 모든 데이터를 지웁니다(되돌릴 수 없음). */
+    @PostMapping("/delete-account")
+    public ResponseEntity<Void> deleteAccount(@Valid @RequestBody DeleteAccountRequest req) {
+        User user = currentUser.require();
+        if (!passwordEncoder.matches(req.password(), user.getPasswordHash()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "비밀번호가 맞지 않아요.");
+        accountDeletion.deleteEverything(user);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/me")
