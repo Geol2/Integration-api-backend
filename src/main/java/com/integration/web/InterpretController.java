@@ -132,13 +132,13 @@ public class InterpretController {
 
     // ── PC 소리 통역 중계 ── PC 웹이 올리고(live·translate?feed), 안경이 1초마다 가져감(feed)
 
-    public record LiveRequest(String text, Integer level) {}
+    public record LiveRequest(String text, Integer level, String session) {}
 
     @PostMapping("/feed/live")
     public ResponseEntity<Void> feedLive(@RequestBody LiveRequest req) {
         User u = currentUser.require();
         feed.setLive(u.getId(), req == null ? "" : clip(String.valueOf(req.text() == null ? "" : req.text()), 300),
-                req == null ? null : req.level());
+                req == null ? null : req.level(), req == null ? null : req.session());
         return ResponseEntity.noContent().build();
     }
 

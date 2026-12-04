@@ -22,13 +22,14 @@ public class InterpretFeedService {
     public record Line(long seq, String original, String korean) {}
 
     /** level: PC에 들어오는 소리 크기(0~5) — 글자가 없어도 연결·소리를 안경에서 확인할 수 있게 */
-    public record Feed(List<Line> lines, String live, boolean active, long lastSeq, int level) {}
+    public record Feed(List<Line> lines, String live, boolean active, long lastSeq, int level, String session) {}
 
     private static final class State {
         final List<Line> lines = new ArrayList<>();
         long seq = 0;
         String live = "";
         int level = 0;
+        String session = null; // PC가 쓰는 통역 기록 세션(안경이 요점·추천을 같은 기록에 남기도록)
         long touchedAt = 0;
         boolean stopped = true;
     }
@@ -49,12 +50,15 @@ public class InterpretFeedService {
         }
     }
 
-    public void setLive(Long userId, String text) { setLive(userId, text, null); }
+    public void setLive(Long userId, String text) { setLive(userId, text, null, null); }
 
-    public void setLive(Long userId, String text, Integer level) {
+    public void setLive(Long userId, String text, Integer level) { setLive(userId, text, level, null); }
+
+    public void setLive(Long userId, String text, Integer level, String session) {
         State s = state(userId);
         synchronized (s) {
             s.live = text == null ? "" : text;
+            if (session != null && !session.isBlank()) s.session = session;
             if (level != null) s.level = Math.max(0, Math.min(5, level));
             touch(s);
         }
@@ -72,7 +76,7 @@ public class InterpretFeedService {
             List<Line> out = s.lines.stream().filter(l -> l.seq() > after).toList();
             if (out.size() > 50) out = out.subList(out.size() - 50, out.size());
             boolean active = !s.stopped && now() - s.touchedAt < ACTIVE_MS;
-            return new Feed(List.copyOf(out), active ? s.live : "", active, s.seq, active ? s.level : 0);
+            return new Feed(List.copyOf(out), active ? s.live : "", active, s.seq, active ? s.level : 0, s.session);
         }
     }
 
