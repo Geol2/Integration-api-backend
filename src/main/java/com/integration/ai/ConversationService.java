@@ -190,6 +190,43 @@ public class ConversationService {
         return new ImportResult(ConversationView.of(c), added);
     }
 
+    /** 통역 기록용 프로젝트 이름 — 웹 목록에서 [통역]으로 묶여 보여요. */
+    public static final String INTERPRET_PROJECT = "통역";
+    private static final java.time.format.DateTimeFormatter INTERP_TITLE =
+            java.time.format.DateTimeFormatter.ofPattern("M월 d일 HH:mm").withZone(java.time.ZoneId.of("Asia/Seoul"));
+
+    /**
+     * 통역 문장 하나를 그 통역 세션의 대화에 덧붙입니다(질문=영어 원문, 답=한국어).
+     * session: 앱이 통역을 시작할 때 만든 값. 같은 세션이면 같은 대화로 이어져요.
+     */
+    @Transactional
+    public void appendInterpret(Long userId, String session, String source, String original, String korean) {
+        String sid = session == null ? "" : session.replaceAll("[^A-Za-z0-9_-]", "");
+        if (sid.isEmpty() || original == null || original.isBlank()) return;
+        String ext = ("interp-" + sid);
+        if (ext.length() > 80) ext = ext.substring(0, 80);
+        final String extId = ext;
+        AiConversation c = conversations.findFirstByUserIdAndExternalId(userId, extId).orElseGet(() -> {
+            AiConversation n = new AiConversation();
+            n.setUserId(userId);
+            n.setExternalId(extId);
+            n.setProject(INTERPRET_PROJECT);
+            n.setTitle(("pc".equals(source) ? "PC 소리 통역 " : "통역 ") + INTERP_TITLE.format(Instant.now()));
+            return conversations.save(n);
+        });
+        String q = clip(original);
+        String a = clip(korean == null ? "" : korean);
+        AiMessage m = new AiMessage();
+        m.setConversationId(c.getId());
+        m.setUserId(userId);
+        m.setQuestion(q);
+        m.setAnswer(a.isEmpty() ? "(번역 없음)" : summary(a));
+        m.setDetail(a.length() > SUMMARY_CHARS ? a : null);
+        m.setEngine("interpret");
+        messages.save(m);
+        c.setUpdatedAt(Instant.now());
+    }
+
     private static String clip(String s) {
         if (s == null) return "";
         String t = s.strip();

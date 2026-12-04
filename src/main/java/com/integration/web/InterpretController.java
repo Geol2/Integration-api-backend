@@ -49,7 +49,7 @@ public class InterpretController {
 
     public record Chunk(String original, String korean) {}
     public record Line(String original, String korean) {}
-    public record SuggestRequest(List<Line> lines) {}
+    public record SuggestRequest(List<Line> lines, String session, String source) {}
     public record Suggestion(String english, String korean, List<String> summary) {
         public Suggestion(String english, String korean) { this(english, korean, List.of()); }
     }
@@ -58,11 +58,14 @@ public class InterpretController {
     private final SttService stt;
     private final com.integration.ai.CloudSttService cloud;
     private final com.integration.ai.InterpretFeedService feed;
+    private final com.integration.ai.ConversationService conversations;
     private final CurrentUserService currentUser;
 
     public InterpretController(AiService ai, SttService stt, com.integration.ai.CloudSttService cloud,
-                               com.integration.ai.InterpretFeedService feed, CurrentUserService currentUser) {
+                               com.integration.ai.InterpretFeedService feed, com.integration.ai.ConversationService conversations,
+                               CurrentUserService currentUser) {
         this.feed = feed;
+        this.conversations = conversations;
         this.ai = ai;
         this.stt = stt;
         this.cloud = cloud;
@@ -71,7 +74,8 @@ public class InterpretController {
 
     @PostMapping("/chunk")
     public Chunk chunk(@RequestParam("audio") MultipartFile audio,
-                       @RequestParam(value = "rate", defaultValue = "16000") int rate) throws IOException {
+                       @RequestParam(value = "rate", defaultValue = "16000") int rate,
+                       @RequestParam(value = "session", required = false) String session) throws IOException {
         User u = requireAllowed();
         byte[] pcm = audio.getBytes();
         long t0 = System.currentTimeMillis();
@@ -83,7 +87,18 @@ public class InterpretController {
                 useCloud ? "deepgram" : "whisper", t1 - t0, en.length() > 80 ? en.substring(0, 80) : en);
         if (en.isEmpty() || en.length() < 2) return new Chunk("", "");
         String ko = ai.quick(u.getId(), u.getEmail(), TRANSLATE, en, 1024).strip();
+        saveQuietly(u, session, "mic", en, ko);
         return new Chunk(en, ko);
+    }
+
+    /** 통역 기록 저장 — 실패해도 통역은 계속되게(로그만). */
+    private void saveQuietly(User u, String session, String source, String en, String ko) {
+        if (session == null || session.isBlank()) return;
+        try {
+            conversations.appendInterpret(u.getId(), session, source, en, ko);
+        } catch (Exception e) {
+            log.warn("통역 기록 저장 실패: {}", e.toString());
+        }
     }
 
     /** 실시간 인식 시작: Deepgram 임시 토큰(주인만 — 요금이 주인 계정으로 나가요). */
@@ -95,7 +110,8 @@ public class InterpretController {
         return cloud.grant();
     }
 
-    public record TranslateRequest(String text, Boolean feed) {}
+    /** session: 통역 기록을 저장할 세션(없으면 저장 안 함). source: mic | pc */
+    public record TranslateRequest(String text, Boolean feed, String session, String source) {}
 
     /** 실시간 인식으로 끝난 문장 하나를 한국어로. */
     @PostMapping("/translate")
@@ -110,6 +126,7 @@ public class InterpretController {
         log.info("통역 번역 {}ms: \"{}\"", System.currentTimeMillis() - t0, en.length() > 80 ? en.substring(0, 80) : en);
         // PC 소리 통역: 번역한 문장을 안경이 가져가도록 쌓아 둠
         if (Boolean.TRUE.equals(req.feed())) feed.addLine(u.getId(), en, ko);
+        saveQuietly(u, req.session(), req.source(), en, ko);
         return new Chunk(en, ko);
     }
 
@@ -152,6 +169,18 @@ public class InterpretController {
         Suggestion sg = parseSuggestion(out);
         log.info("통역 추천 {}ms ({}줄): \"{}\" ← 원문 \"{}\"", System.currentTimeMillis() - t0, lines.size(), sg.english(),
                 out.replaceAll("\\s+", " ").length() > 200 ? out.replaceAll("\\s+", " ").substring(0, 200) : out.replaceAll("\\s+", " "));
+        // 통역 기록에 '멈춤 — 요점·추천 대답'도 한 줄로 남김
+        if (req.session() != null && !req.session().isBlank()) {
+            StringBuilder note = new StringBuilder();
+            if (sg.summary() != null && !sg.summary().isEmpty()) {
+                note.append("상대 요점\n");
+                sg.summary().forEach(t -> note.append("- ").append(t).append('\n'));
+                note.append('\n');
+            }
+            note.append("추천 대답: ").append(sg.english());
+            if (sg.korean() != null && !sg.korean().isBlank()) note.append("\n(").append(sg.korean()).append(')');
+            saveQuietly(u, req.session(), req.source(), "(통역 멈춤) 요점·추천 대답", note.toString());
+        }
         return sg;
     }
 
