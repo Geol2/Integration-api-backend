@@ -27,7 +27,11 @@ class InterpretFeedServiceTest {
         assertEquals("I think", f.since(1L, 0).live());
         assertTrue(f.since(2L, 0).lines().isEmpty());
         assertFalse(f.since(2L, 0).active());
+        f.setLive(1L, "", 3);
+        assertEquals(3, f.since(1L, 0).level());
+        assertTrue(f.since(1L, 0).active());
         f.stop(1L);
+        assertEquals(0, f.since(1L, 0).level());
         assertFalse(f.since(1L, 0).active());
         assertEquals("", f.since(1L, 0).live());
     }
