@@ -96,6 +96,7 @@ public class AuthController {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Email already registered");
         }
         User user = new User(req.email(), passwordEncoder.encode(req.password()), req.name());
+        user.setLastLoginAt(java.time.Instant.now());   // 가입 즉시 자동 로그인되므로 최근 로그인에 기록
         users.save(user);
         // Auto-login on signup so the frontend doesn't need a second round trip.
         String token = jwtService.generateToken(user.getEmail());
@@ -114,6 +115,8 @@ public class AuthController {
         // look the user up directly instead.
         User user = users.findByEmail(req.email())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        user.setLastLoginAt(java.time.Instant.now());
+        users.save(user);
         String token = jwtService.generateToken(user.getEmail());
         return new AuthResponse(token, UserResponse.of(user));
     }
@@ -175,6 +178,11 @@ public class AuthController {
 
     @GetMapping("/me")
     public UserResponse me() {
-        return UserResponse.of(currentUser.require());
+        // 앱을 열 때 저장된 토큰으로 이 엔드포인트를 호출하는 게 곧 '자동 로그인'이므로,
+        // 여기서도 최근 로그인 시각을 갱신한다. (useAuth.js 의 booting → /api/auth/me)
+        User user = currentUser.require();
+        user.setLastLoginAt(java.time.Instant.now());
+        users.save(user);
+        return UserResponse.of(user);
     }
 }

@@ -33,6 +33,9 @@ public class User {
     /** 비밀번호를 마지막으로 바꾼 시각. 이보다 먼저 발급된 토큰은 모두 무효(다른 기기 로그아웃). */
     private Instant passwordChangedAt;
 
+    /** 마지막으로 로그인한 시각. 명시 로그인뿐 아니라 저장된 토큰으로 앱을 연(자동 로그인) 경우도 포함. 기존 행은 null. */
+    private Instant lastLoginAt;
+
     public User(String email, String passwordHash, String name) {
         this.email = email;
         this.passwordHash = passwordHash;
