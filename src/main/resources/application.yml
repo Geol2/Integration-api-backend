@@ -143,6 +143,11 @@ app:
   internal:
     api-key: ${INTERNAL_API_KEY:}
 
+  # ---- 관리자(소유자) 조회 (/api/admin/*) ----
+  # 이 이메일로 로그인한 사용자만 관리자 엔드포인트에 접근 가능. 비워두면 전부 403(fail-closed).
+  admin:
+    email: ${ADMIN_EMAIL:big9401@gmail.com}
+
   verification:
     from: ${MAIL_FROM:${MAIL_USERNAME:}}        # sender shown on the code email
     code-ttl-minutes: ${VERIFY_TTL_MINUTES:10}  # how long a code stays valid
