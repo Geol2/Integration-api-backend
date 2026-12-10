@@ -148,6 +148,16 @@ app:
   admin:
     email: ${ADMIN_EMAIL:big9401@gmail.com}
 
+  # ---- 가입 N일 후 만족도 설문 메일 (1인 1회) ----
+  # url 에 구글폼 주소를 넣으면, 가입 후 after-days 지난 사용자에게 하루 한 번 설문 메일을 딱 1회 보냅니다.
+  # 비워두면 아무 메일도 나가지 않습니다(가드). 운영은 Jenkins 환경변수 SURVEY_URL 로 넣으세요.
+  # 주의: 링크를 처음 켠 첫 실행에는 이미 오래된 기존 사용자 전원에게 한꺼번에 나갑니다(각자 1회).
+  survey:
+    # 구글폼 주소(비밀값 아님). 비우려면 SURVEY_URL=빈값 으로 덮어쓰면 됩니다.
+    url: ${SURVEY_URL:https://docs.google.com/forms/d/e/1FAIpQLSeGSQh7VzaqdahUFbx-iPiKDxd0ByZiBlkGs20ShkTwlmgJxw/viewform}
+    after-days: ${SURVEY_AFTER_DAYS:14}      # 가입 후 며칠 지난 사람에게 보낼지
+    cron: ${SURVEY_CRON:0 0 10 * * *}        # 매일 오전 10시(Asia/Seoul)
+
   verification:
     from: ${MAIL_FROM:${MAIL_USERNAME:}}        # sender shown on the code email
     code-ttl-minutes: ${VERIFY_TTL_MINUTES:10}  # how long a code stays valid
