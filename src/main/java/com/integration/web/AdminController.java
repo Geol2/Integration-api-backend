@@ -3,6 +3,7 @@ package com.integration.web;
 import com.integration.domain.User;
 import com.integration.repository.UserRepository;
 import com.integration.security.CurrentUserService;
+import com.integration.stats.UsageStatsService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -23,14 +24,27 @@ public class AdminController {
 
     private final UserRepository users;
     private final CurrentUserService currentUser;
+    private final UsageStatsService stats;
     private final String adminEmail;
 
     public AdminController(UserRepository users,
                            CurrentUserService currentUser,
+                           UsageStatsService stats,
                            @Value("${app.admin.email:}") String adminEmail) {
         this.users = users;
         this.currentUser = currentUser;
+        this.stats = stats;
         this.adminEmail = adminEmail;
+    }
+
+    /**
+     * 운영 통계: 기능별로 최근 7·30일에 쓴 사람 수, 화면별 방문 수·방문자 수(최근 days일).
+     * 숫자만 — 누가 무엇을 했는지는 담기지 않는다.
+     */
+    @GetMapping("/stats")
+    public UsageStatsService.Report stats(@RequestParam(defaultValue = "30") int days) {
+        requireAdmin();
+        return stats.report(days);
     }
 
     /** 사용자 1명의 요약 행. 비밀번호 해시 등 민감값은 내보내지 않는다. */
