@@ -23,7 +23,7 @@ public class AccountDeletionService {
     /** userId 열을 가진 엔티티 이름(JPQL). 순서: 자식 → 부모 */
     static final List<String> USER_TABLES = List.of(
             "AiMessage", "AiConversation", "HabitLog", "Habit", "Diary", "Todo", "Note", "Track",
-            "PushSubscription", "DeviceToken", "UserApiKey", "Settings");
+            "PushSubscription", "DeviceToken", "UserApiKey", "RigShift", "Settings");
 
     @PersistenceContext
     private EntityManager em;

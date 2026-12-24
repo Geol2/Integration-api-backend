@@ -50,6 +50,7 @@ JWT_SECRET=... \
 | 할일 | `todos` | User와 1:N |
 | 메모 | `notes` | User와 1:N |
 | 플레이리스트 트랙 | `tracks` | User와 1:N |
+| rig 실행 기록 요약 | `rig_shifts` | User와 1:N, (user, machine, shift_id) 유일 |
 | Web Push 구독 | `push_subscriptions` | User와 1:N (브라우저당 1행) |
 | 이메일 인증코드 | `email_verification` | 이메일별(가입 전) |
 
@@ -73,6 +74,7 @@ JWT_SECRET=... \
 | todos | `GET/POST /api/todos` · `PATCH/DELETE /api/todos/{id}` |
 | notes | `GET/POST /api/notes` · `PATCH/DELETE /api/notes/{id}` |
 | tracks | `GET/POST /api/tracks` · `PATCH/DELETE /api/tracks/{id}` |
+| rig 실행 기록 | `GET/PUT /api/rig/shifts` · `DELETE /api/rig/shifts/{id}` |
 | search | `GET /api/search?q=&from=&to=&types=` — 일기·할일·메모 통합 검색 |
 | push | `GET /api/push/public-key` · `POST/DELETE /api/push/subscriptions` · `POST /api/push/test` |
 | recordings | `POST /api/recordings` (multipart) — 회의록 녹음 → n8n 전달 |

@@ -20,10 +20,11 @@ public class CustomUserDetailsService implements UserDetailsService {
         this.devices = devices;
     }
 
-    /** 기기용 토큰 확인: 끊기지 않은 토큰이면 그 사용자 이메일, 아니면 UsernameNotFoundException. 마지막 사용 시각도 갱신(1분 간격). */
-    public String verifyDevice(String jti) {
-        var d = devices.findByJti(jti).filter(x -> !x.isRevoked())
-                .orElseThrow(() -> new UsernameNotFoundException("끊긴 기기 토큰"));
+    /** 기기용 토큰 확인: 끊기지 않은 토큰이면 그 사용자 이메일, 아니면 UsernameNotFoundException. 마지막 사용 시각도 갱신(1분 간격).
+     *  범위(scope)가 정해진 토큰을 다른 경로에 쓰면 토큰이 없는 것과 같게 거절합니다. */
+    public String verifyDevice(String jti, String path) {
+        var d = devices.findByJti(jti).filter(x -> !x.isRevoked() && x.allows(path))
+                .orElseThrow(() -> new UsernameNotFoundException("끊겼거나 이 경로에 쓸 수 없는 기기 토큰"));
         java.time.Instant now = java.time.Instant.now();
         if (d.getLastUsedAt() == null || d.getLastUsedAt().isBefore(now.minusSeconds(60))) {
             d.setLastUsedAt(now);

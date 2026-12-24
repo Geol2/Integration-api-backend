@@ -47,7 +47,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 String deviceJti = jwtService.deviceJti(token);
                 String email;
                 if (deviceJti != null) {
-                    email = userDetailsService.verifyDevice(deviceJti);
+                    email = userDetailsService.verifyDevice(deviceJti, request.getRequestURI());
                 } else {
                     email = jwtService.extractEmail(token);
                     // 비밀번호를 바꾸기 전에 받은 토큰이면(털린 토큰 포함) 거부 → 그 기기는 다시 로그인해야 함

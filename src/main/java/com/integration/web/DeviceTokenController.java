@@ -20,8 +20,9 @@ import java.util.UUID;
  * 기기용 토큰 발급·목록·끊기. 웹에서 만들면 토큰을 한 번만 보여 주고, PC·파이의 ~/.momentum.env 에
  * MOMENTUM_TOKEN=... 으로 넣으면 pc-agent·동기화가 비밀번호 없이 동작합니다.
  *
- *  - POST   /api/devices       { name }  → { id, name, token }  (token 은 이때만)
- *  - GET    /api/devices                 → [{ id, name, createdAt, lastUsedAt }]
+ *  - POST   /api/devices       { name, scope? }  → { id, name, scope, token }  (token 은 이때만).
+ *                             scope 를 "rig" 로 하면 /api/rig/** 에만 쓸 수 있는 토큰, 없으면 계정 전체
+ *  - GET    /api/devices                 → [{ id, name, scope, createdAt, lastUsedAt }]
  *  - DELETE /api/devices/{id}            → 끊기(그 토큰은 즉시 무효)
  */
 @RestController
@@ -31,10 +32,10 @@ public class DeviceTokenController {
     private static final Duration TTL = Duration.ofDays(3650); // 사실상 끊을 때까지
     private static final int MAX_DEVICES = 20;
 
-    public record CreateRequest(String name) {}
-    public record Created(Long id, String name, String token) {}
-    public record View(Long id, String name, Instant createdAt, Instant lastUsedAt) {
-        static View of(DeviceToken d) { return new View(d.getId(), d.getName(), d.getCreatedAt(), d.getLastUsedAt()); }
+    public record CreateRequest(String name, String scope) {}
+    public record Created(Long id, String name, String scope, String token) {}
+    public record View(Long id, String name, String scope, Instant createdAt, Instant lastUsedAt) {
+        static View of(DeviceToken d) { return new View(d.getId(), d.getName(), d.getScope(), d.getCreatedAt(), d.getLastUsedAt()); }
     }
 
     private final DeviceTokenRepository devices;
@@ -53,12 +54,14 @@ public class DeviceTokenController {
         String name = req.name() == null ? "" : req.name().strip();
         if (name.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "기기 이름을 정해 주세요.");
         if (name.length() > 60) name = name.substring(0, 60);
+        String scope = req.scope() == null || req.scope().isBlank() ? null : req.scope().strip();
+        if (scope != null && !scope.equals("rig")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "모르는 토큰 범위예요.");
         if (devices.findByUserIdAndRevokedFalseOrderByCreatedAtDesc(u.getId()).size() >= MAX_DEVICES)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "기기는 " + MAX_DEVICES + "개까지예요. 안 쓰는 걸 먼저 끊어 주세요.");
         String jti = UUID.randomUUID().toString();
-        DeviceToken d = devices.save(new DeviceToken(u.getId(), name, jti));
+        DeviceToken d = devices.save(new DeviceToken(u.getId(), name, jti, scope));
         String token = jwt.issueTyped(u.getEmail(), "device", TTL, Map.of("jti", jti));
-        return new Created(d.getId(), d.getName(), token);
+        return new Created(d.getId(), d.getName(), d.getScope(), token);
     }
 
     @GetMapping
