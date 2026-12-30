@@ -1,7 +1,9 @@
 package com.integration.web;
 
 import com.integration.ai.AiService;
+import com.integration.domain.User;
 import com.integration.repository.UserRepository;
+import com.integration.security.DeviceTokenService;
 import com.integration.security.JwtService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
@@ -14,6 +16,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -23,6 +26,7 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /**
  * claude.ai "커스텀 커넥터"로 모멘텀 MCP(/mcp)를 붙이기 위한 OAuth 2.1 (PKCE, 동적 클라이언트 등록).
@@ -37,6 +41,10 @@ import java.util.*;
  *  - POST /oauth/token      : authorization_code(+PKCE) / refresh_token → 접근·갱신 토큰
  *
  * 리다이렉트 주소는 허용 목록(app.mcp.redirect-uris, 기본 claude.ai/claude.com 콜백)만 받습니다 — 다른 곳으로 코드가 새지 않도록.
+ *
+ * bashtab(Windows 터미널 앱) 로그인도 같은 흐름을 씁니다(client_id=bashtab). 다른 점은 둘입니다.
+ *  - 리다이렉트는 그 PC 자신(http://127.0.0.1:포트/callback)만. 포트는 켤 때마다 달라요(RFC 8252).
+ *  - 토큰은 범위가 bashtab 인 기기 토큰 하나. 계정 확인·로그아웃에만 쓸 수 있고 "기기 연결"에서 끊을 수 있어요.
  */
 @RestController
 public class McpOAuthController {
@@ -47,17 +55,22 @@ public class McpOAuthController {
     private static final Duration ACCESS_TTL = Duration.ofHours(1);
     private static final Duration REFRESH_TTL = Duration.ofDays(90);
 
+    private static final String BASHTAB = "bashtab";
+    private static final Pattern LOOPBACK = Pattern.compile("http://127\\.0\\.0\\.1:[1-9]\\d{3,4}/callback");
+
     private final JwtService jwt;
+    private final DeviceTokenService deviceTokens;
     private final AuthenticationManager authManager;
     private final UserRepository users;
     private final AiService ai;
     private final String base;
     private final List<String> redirectUris;
 
-    public McpOAuthController(JwtService jwt, AuthenticationManager authManager, UserRepository users, AiService ai,
+    public McpOAuthController(JwtService jwt, DeviceTokenService deviceTokens, AuthenticationManager authManager, UserRepository users, AiService ai,
                               @Value("${app.mcp.base-url:https://api.geol2.com}") String base,
                               @Value("${app.mcp.redirect-uris:https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback}") String redirectUris) {
         this.jwt = jwt;
+        this.deviceTokens = deviceTokens;
         this.authManager = authManager;
         this.users = users;
         this.ai = ai;
@@ -139,10 +152,15 @@ public class McpOAuthController {
     private String checkAuthorizeParams(Map<String, String> p) {
         if (!"code".equals(p.get("response_type"))) return "response_type=code 만 지원해요.";
         if (isBlank(p.get("client_id"))) return "client_id 가 없어요.";
-        if (!redirectUris.contains(p.get("redirect_uri"))) return "허용되지 않은 redirect_uri 예요.";
+        if (!redirectAllowed(p.get("client_id"), p.get("redirect_uri"))) return "허용되지 않은 redirect_uri 예요.";
         if (isBlank(p.get("code_challenge")) || !"S256".equals(p.getOrDefault("code_challenge_method", "S256")))
             return "PKCE(S256) code_challenge 가 필요해요.";
         return null;
+    }
+
+    private boolean redirectAllowed(String clientId, String uri) {
+        if (BASHTAB.equals(clientId)) return uri != null && LOOPBACK.matcher(uri).matches();
+        return redirectUris.contains(uri);
     }
 
     // ---------- 토큰 ----------
@@ -160,6 +178,7 @@ public class McpOAuthController {
                 String verifier = p.getOrDefault("code_verifier", "");
                 if (verifier.length() < 43 || !s256(verifier).equals(c.get("cc", String.class))) return oauthError("invalid_grant", "PKCE 확인 실패");
                 email = c.getSubject();
+                if (BASHTAB.equals(c.get("cid", String.class))) return bashtabToken(email, p.get("device_name"));
             } else if ("refresh_token".equals(grant)) {
                 Claims c = jwt.parseTyped(p.getOrDefault("refresh_token", ""), TYP_REFRESH);
                 email = c.getSubject();
@@ -182,6 +201,20 @@ public class McpOAuthController {
         } catch (JwtException | IllegalArgumentException e) {
             return oauthError("invalid_grant", "코드나 토큰이 올바르지 않거나 만료됐어요.");
         }
+    }
+
+    /** bashtab 에는 계정 전체 토큰 대신, 범위가 좁고 기기별로 끊을 수 있는 토큰을 줍니다. 갱신 토큰은 없어요. */
+    private ResponseEntity<Map<String, Object>> bashtabToken(String email, String pc) {
+        User u = users.findByEmail(email).orElse(null);
+        if (u == null) return oauthError("invalid_grant", "계정을 쓸 수 없어요.");
+        String token;
+        try {
+            token = deviceTokens.issue(u, isBlank(pc) ? "bashtab" : "bashtab · " + pc.strip(), BASHTAB).token();
+        } catch (ResponseStatusException e) { // 기기가 너무 많음
+            return oauthError("access_denied", e.getReason());
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(Map.of("access_token", token, "token_type", "Bearer", "scope", BASHTAB));
     }
 
     // ---------- 공통 ----------
@@ -217,6 +250,9 @@ public class McpOAuthController {
             if (v != null) hidden.append("<input type=\"hidden\" name=\"").append(k).append("\" value=\"")
                     .append(HtmlUtils.htmlEscape(v)).append("\">");
         }
+        String what = p != null && BASHTAB.equals(p.get("client_id"))
+                ? "이 PC의 bashtab에 로그인해요. 비밀번호는 bashtab에 전달되지 않아요. 직접 bashtab에서 연 화면이 아니면 닫아 주세요."
+                : "Claude가 이 계정의 모멘텀에 대화를 저장할 수 있게 연결해요. 모멘텀 계정으로 로그인하세요.";
         String email = p == null ? "" : HtmlUtils.htmlEscape(p.getOrDefault("email", ""));
         return """
                 <!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -230,9 +266,10 @@ public class McpOAuthController {
                 .err{color:#ff6b6b;font-size:13px;margin:0 0 12px}
                 </style></head><body><div class="box">
                 <h1>모멘텀 연결</h1>
-                <p>Claude가 이 계정의 모멘텀에 대화를 저장할 수 있게 연결해요. 모멘텀 계정으로 로그인하세요.</p>
+                <p>%s</p>
                 %s%s</div></body></html>
                 """.formatted(
+                what,
                 error == null ? "" : "<p class=\"err\">" + HtmlUtils.htmlEscape(error) + "</p>",
                 !form ? "" : """
                         <form method="post" action="/oauth/authorize">%s
