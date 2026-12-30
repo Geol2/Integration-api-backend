@@ -40,7 +40,7 @@ public class DeviceToken {
     @Column(nullable = false)
     private boolean revoked = false;
 
-    /** 쓸 수 있는 범위. null = 계정 전체(기존 토큰), "rig" = /api/rig/** 만. */
+    /** 쓸 수 있는 범위. null = 계정 전체(기존 토큰), "rig" = /api/rig/** 만, "bashtab" = 계정 확인과 로그아웃만. */
     @Column(length = 20)
     private String scope;
 
@@ -54,6 +54,10 @@ public class DeviceToken {
     /** 이 토큰으로 그 경로를 불러도 되는지. 모르는 범위는 아무 데도 못 쓰게 막습니다. */
     public boolean allows(String path) {
         if (scope == null) return true;
-        return "rig".equals(scope) && path.startsWith("/api/rig/");
+        return switch (scope) {
+            case "rig" -> path.startsWith("/api/rig/");
+            case "bashtab" -> path.equals("/api/auth/me") || path.equals("/api/devices/current");
+            default -> false;
+        };
     }
 }
