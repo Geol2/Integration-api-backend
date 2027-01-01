@@ -9,6 +9,8 @@ import java.util.Optional;
 public interface TodoRepository extends JpaRepository<Todo, Long> {
     List<Todo> findByUserIdOrderBySortOrderAsc(Long userId);
     Optional<Todo> findByIdAndUserId(Long id, Long userId);
+    List<Todo> findByUserIdAndSourceFeedId(Long userId, Long sourceFeedId);
+    List<Todo> findByUserIdAndSourceFeedIdIsNullAndDateKeyGreaterThanEqual(Long userId, String since);
 
     /**
      * Reminder candidates for ReminderScheduler: unfinished, has a time, not yet notified,

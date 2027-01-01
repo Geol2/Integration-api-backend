@@ -21,11 +21,12 @@ public class TodoController {
         this.currentUser = currentUser;
     }
 
+    /** fromCalendar: 구글·애플 캘린더에서 가져온 할 일(캘린더 쪽이 바뀌면 다시 덮어씀) */
     public record TodoDto(Long id, String text, boolean done, int sortOrder, String dateKey,
-                          String timeLabel, String place) {
+                          String timeLabel, String place, boolean fromCalendar) {
         static TodoDto of(Todo t) {
             return new TodoDto(t.getId(), t.getText(), t.isDone(), t.getSortOrder(), t.getDateKey(),
-                    t.getTimeLabel(), t.getPlace());
+                    t.getTimeLabel(), t.getPlace(), t.getSourceFeedId() != null);
         }
     }
 

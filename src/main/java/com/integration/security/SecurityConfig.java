@@ -54,6 +54,8 @@ public class SecurityConfig {
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/auth/**").permitAll()
+                // 캘린더 앱(구글·애플)이 내 할 일을 구독하는 주소 — 주소 안의 긴 비밀 토큰으로 확인(CalendarController.ics)
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/calendar/ics/**").permitAll()
                 // 서버-대-서버 내부 엔드포인트(n8n → Web Push). JWT 대신 X-Internal-Key로
                 // 자체 검증하므로 여기서 permitAll로 열되, 컨트롤러에서 키를 확인합니다.
                 .requestMatchers("/internal/**").permitAll()

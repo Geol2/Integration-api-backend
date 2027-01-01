@@ -50,4 +50,12 @@ public class Todo {
      */
     @Column(name = "reminded_at")
     private Instant remindedAt;
+
+    /** 외부 캘린더에서 가져온 할 일이면 그 캘린더(CalendarFeed) id. 직접 만든 할 일은 null. */
+    @Column(name = "source_feed_id")
+    private Long sourceFeedId;
+
+    /** 가져온 일정의 고유값(일정 UID + 반복이면 그 날짜) — 다시 가져올 때 같은 할 일을 찾는 데 씀 */
+    @Column(name = "source_key", length = 512)
+    private String sourceKey;
 }
